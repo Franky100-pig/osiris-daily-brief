@@ -539,6 +539,41 @@ def find_urgent(cands, keyword):
 URGENT_MIN_SCORE = 6          # fallback: adjusted score at/above this counts as breaking
 URGENT_CHOKE_RISK = {"HIGH", "SEVERE", "CRITICAL"}   # maritime chokepoint risk bar
 URGENT_QUAKE_MAG = 5.5        # M >= 5.5 earthquake breaks
+URGENT_HEADLINE_DAYS = 3      # conflict needs a headline this fresh to count as a development
+URGENT_FIRE_COUNT = 400       # regional fire detections that mark a real outbreak
+URGENT_FIRE_HIGHCONF = 40     # ...or this many high-confidence detections
+
+
+_HEADLINE_DATE_RE = re.compile(r"/(20\d{2})/(\d{2})/(\d{2})/")
+
+
+def _has_fresh_headline(headlines, days=URGENT_HEADLINE_DAYS):
+    """True when a headline was published within `days` (date parsed from its URL,
+    e.g. nytimes.com/2026/12/04/world/europe/...).
+
+    A standing war zone carries an evergreen headline almost every day, so "any
+    headline exists" made GAZA/UKRAINE/Sudan break constantly (user feedback
+    2026-12-04). Only a dated headline inside the window counts. If NO headline
+    carries a parseable date we cannot tell fresh from stale, so fall back to the
+    old rule rather than silently suppressing a real development.
+    """
+    heads = [h for h in headlines if h.get("title")]
+    if not heads:
+        return False
+    today = datetime.now(timezone.utc).date()
+    dated = 0
+    for h in heads:
+        m = _HEADLINE_DATE_RE.search(h.get("url") or "")
+        if not m:
+            continue
+        try:
+            pub = datetime(int(m.group(1)), int(m.group(2)), int(m.group(3))).date()
+        except ValueError:
+            continue
+        dated += 1
+        if 0 <= (today - pub).days <= days:
+            return True
+    return False if dated else True
 
 
 def is_urgent_for(story):
@@ -549,8 +584,18 @@ def is_urgent_for(story):
     if k == "conflict_event":
         return True
     if k == "conflict":
-        heads = [h for h in (raw.get("headlines") or []) if h.get("title")]
-        return bool(heads)                       # new development required
+        return _has_fresh_headline(raw.get("headlines") or [])   # fresh development required
+    if k == "fire":
+        # Routine seasonal detection counts are NOT breaking (2026-11-22 / 11-28 / 12-04).
+        try:
+            cnt = int(raw.get("count") or 0)
+        except (TypeError, ValueError):
+            cnt = 0
+        try:
+            hc = int(raw.get("high_conf") or 0)
+        except (TypeError, ValueError):
+            hc = 0
+        return cnt >= URGENT_FIRE_COUNT or hc >= URGENT_FIRE_HIGHCONF
     if k == "chokepoint":
         return (raw.get("risk") or "").upper() in URGENT_CHOKE_RISK
     if k == "quake":
