@@ -542,6 +542,7 @@ URGENT_QUAKE_MAG = 5.5        # M >= 5.5 earthquake breaks
 URGENT_HEADLINE_DAYS = 3      # conflict needs a headline this fresh to count as a development
 URGENT_FIRE_COUNT = 400       # regional fire detections that mark a real outbreak
 URGENT_FIRE_HIGHCONF = 40     # ...or this many high-confidence detections
+URGENT_GEOMAG_KP = 7          # G3+ (Strong) geomagnetic storm; G1/G2 are routine
 
 
 _HEADLINE_DATE_RE = re.compile(r"/(20\d{2})/(\d{2})/(\d{2})/")
@@ -605,6 +606,12 @@ def is_urgent_for(story):
             return False
     if k == "flare":
         return (raw.get("class") or "A0")[0] in ("X", "M")
+    if k == "space":
+        # Minor/G1-G2 geomagnetic activity is routine, not breaking (2026-12-24).
+        try:
+            return float(raw.get("kp_index") or 0) >= URGENT_GEOMAG_KP
+        except (TypeError, ValueError):
+            return False
     if k == "jamming":
         return bool(raw.get("gps_jamming"))
     if k == "port":
